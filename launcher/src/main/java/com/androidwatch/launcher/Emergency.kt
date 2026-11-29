@@ -1,12 +1,18 @@
 package com.androidwatch.launcher
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -39,48 +45,75 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import kotlinx.coroutines.delay
-import kotlin.math.abs
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.coroutines.resume
 
 /**
- * Emergency call: tap the watch face 5 times quickly → 3-second countdown
- * (tap to cancel) → the watch's own SIM calls the saved number (your phone).
+ * Emergency actions from the watch face, each after a 3-second countdown
+ * (tap to cancel), using the watch's own SIM:
+ *  - CALL: tap 5 times quickly → call your phone.
+ *  - TEXT: tap, hold, tap, hold, tap → text your emergency contact your location.
  */
 object Emergency {
+    enum class Action { CALL, TEXT }
+
     const val TAPS = 5
     const val WINDOW_MS = 3_000L
     const val COUNTDOWN_S = 3
 
-    /** Seconds left in the countdown, or null when idle. */
+    /** Which action is counting down (null = idle) and seconds left. */
+    val action = mutableStateOf<Action?>(null)
     val countdown = mutableStateOf<Int?>(null)
 
     private fun prefs(c: Context) = c.getSharedPreferences("launcher", Context.MODE_PRIVATE)
     fun number(c: Context): String? = prefs(c).getString("sos_number", null)?.takeIf { it.isNotBlank() }
     fun setNumber(c: Context, n: String?) = prefs(c).edit().putString("sos_number", n?.trim()).apply()
+    fun textNumber(c: Context): String? = prefs(c).getString("sos_text_number", null)?.takeIf { it.isNotBlank() }
+    fun setTextNumber(c: Context, n: String?) = prefs(c).edit().putString("sos_text_number", n?.trim()).apply()
+    fun textMessage(c: Context): String = prefs(c).getString("sos_text_message", null)?.takeIf { it.isNotBlank() } ?: "I need help."
+    fun setTextMessage(c: Context, m: String?) = prefs(c).edit().putString("sos_text_message", m?.trim()).apply()
 
-    fun trigger(context: Context) {
+    fun trigger(context: Context, what: Action) {
         if (countdown.value != null) return
-        if (number(context) == null) {
-            Toast.makeText(context, "Set the emergency number first: app list → 🆘 Emergency call", Toast.LENGTH_LONG).show()
+        val missing = when (what) {
+            Action.CALL -> if (number(context) == null) "🆘 Emergency call" else null
+            Action.TEXT -> if (textNumber(context) == null) "📍 Emergency text" else null
+        }
+        if (missing != null) {
+            Toast.makeText(context, "Set it up first: app list → $missing", Toast.LENGTH_LONG).show()
             return
         }
+        action.value = what
         countdown.value = COUNTDOWN_S
     }
 
-    fun cancel() { countdown.value = null }
+    fun cancel() {
+        countdown.value = null
+        action.value = null
+    }
 
-    fun buzz(context: Context, long: Boolean = false) {
+    fun buzz(context: Context, ms: Long = 250) {
         val v = context.getSystemService(Vibrator::class.java) ?: return
-        v.vibrate(VibrationEffect.createOneShot(if (long) 600 else 250, VibrationEffect.DEFAULT_AMPLITUDE))
+        v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+    }
+
+    private fun simProblem(context: Context): String? {
+        val tm = context.getSystemService(TelephonyManager::class.java)
+        return if (tm?.simState != TelephonyManager.SIM_STATE_READY) {
+            "No working SIM in the watch, so it can't call or text. Insert a SIM with service."
+        } else null
     }
 
     /** Places the call. Returns a problem to show, or null if the call was started. */
     fun call(context: Context): String? {
         val number = number(context) ?: return "No emergency number set"
-        val tm = context.getSystemService(TelephonyManager::class.java)
-        if (tm?.simState != TelephonyManager.SIM_STATE_READY) {
-            return "No working SIM in the watch, so it can't call. Insert a SIM with service."
-        }
+        simProblem(context)?.let { return it }
         val uri = Uri.parse("tel:" + Uri.encode(number))
         return try {
             if (context.hasPermission(Manifest.permission.CALL_PHONE)) {
@@ -94,49 +127,145 @@ object Emergency {
             "Couldn't start the call: ${e.message}"
         }
     }
+
+    /** Gets a location (accurate if possible, up to 20 s), then texts it. Returns a result line to show. */
+    suspend fun sendText(context: Context, onStatus: (String) -> Unit): String {
+        val number = textNumber(context) ?: return "No emergency contact set"
+        simProblem(context)?.let { return it }
+        if (!context.hasPermission(Manifest.permission.SEND_SMS)) return "Texting isn't allowed: open the app list → 📍 Emergency text and allow SMS."
+        onStatus("Finding your location…")
+        val loc = locate(context)
+        val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(loc?.time ?: System.currentTimeMillis()))
+        val where = if (loc != null) {
+            String.format(Locale.US, "https://maps.google.com/?q=%.6f,%.6f", loc.latitude, loc.longitude) +
+                " (±${loc.accuracy.toInt()} m, $time)"
+        } else {
+            "unknown (no GPS fix)"
+        }
+        val body = "🆘 EMERGENCY from my watch: ${textMessage(context)} My location: $where"
+        onStatus("Sending text…")
+        return try {
+            val sms = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
+            sms.sendMultipartTextMessage(number, null, sms.divideMessage(body), null, null)
+            if (loc != null) "Text sent to $number with your location ✓" else "Text sent to $number, but no location was available"
+        } catch (e: Exception) {
+            "Couldn't send the text: ${e.message}"
+        }
+    }
+
+    /** Best location within ~20 s: a fresh accurate fix, else the most recent known one. */
+    @SuppressLint("MissingPermission")
+    private suspend fun locate(context: Context): Location? {
+        if (!context.hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) &&
+            !context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+        ) return null
+        val fresh = suspendCancellableCoroutine<Location?> { cont ->
+            val main = Handler(Looper.getMainLooper())
+            var done = false
+            fun finish(l: Location?) { if (!done) { done = true; cont.resume(l) } }
+            main.postDelayed({ finish(null) }, 20_000)
+            try {
+                LocationServices.getFusedLocationProviderClient(context)
+                    .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                    .addOnSuccessListener { finish(it) }
+                    .addOnFailureListener { finish(null) }
+            } catch (_: Exception) {
+                finish(null)
+            }
+        }
+        if (fresh != null) return fresh
+        val lm = context.getSystemService(LocationManager::class.java)
+        return listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+            .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.time }
+    }
 }
 
 /**
- * Counts quick taps anywhere on the face without blocking them (badges still
- * work). Swipes and long presses don't count.
+ * Decides, from each finished touch, whether an emergency gesture is complete.
+ * Separate from Compose so it can be unit-tested.
+ *  - 5 quick taps within 3 s → CALL
+ *  - tap, hold, tap, hold, tap (gaps under 1.5 s) → TEXT
  */
-fun Modifier.emergencyTaps(onTrigger: () -> Unit): Modifier = pointerInput(Unit) {
-    val taps = ArrayDeque<Long>()
+class EmergencyGestureDetector {
+    private val quickTaps = ArrayDeque<Long>()
+    private val pattern = ArrayList<Char>()  // 'S' short, 'L' long
+    private var lastUp = 0L
+
+    /** One touch: finger down at [down], up at [up], [moved] if it was a swipe. */
+    fun onTouch(down: Long, up: Long, moved: Boolean): Emergency.Action? {
+        val duration = up - down
+        val kind = when {
+            moved -> null
+            duration < 350 -> 'S'
+            duration in 600..2500 -> 'L'
+            else -> null
+        }
+        // Pattern: start over after a pause, or after anything that isn't a clean tap/hold.
+        if (kind == null || (pattern.isNotEmpty() && down - lastUp > 1_500)) pattern.clear()
+        if (kind != null) pattern += kind
+        lastUp = up
+        if (pattern.size >= 5 && pattern.takeLast(5) == listOf('S', 'L', 'S', 'L', 'S')) {
+            pattern.clear(); quickTaps.clear()
+            return Emergency.Action.TEXT
+        }
+        if (kind == 'S') {
+            quickTaps.addLast(up)
+            while (quickTaps.isNotEmpty() && up - quickTaps.first() > Emergency.WINDOW_MS) quickTaps.removeFirst()
+            if (quickTaps.size >= Emergency.TAPS) {
+                quickTaps.clear(); pattern.clear()
+                return Emergency.Action.CALL
+            }
+        } else {
+            quickTaps.clear()
+        }
+        return null
+    }
+}
+
+/**
+ * Watches touches on the face without blocking them (badges still work) and
+ * feeds them to [EmergencyGestureDetector]. A hold gives a small buzz at 0.6 s.
+ */
+fun Modifier.emergencyGestures(onHold: () -> Unit, onCall: () -> Unit, onText: () -> Unit): Modifier = pointerInput(Unit) {
+    val detector = EmergencyGestureDetector()
     awaitPointerEventScope {
-        var downAt = 0L
-        var downX = 0f
-        var downY = 0f
         while (true) {
-            val e = awaitPointerEvent(PointerEventPass.Initial)
-            val ch = e.changes.firstOrNull() ?: continue
-            when (e.type) {
-                PointerEventType.Press -> { downAt = ch.uptimeMillis; downX = ch.position.x; downY = ch.position.y }
-                PointerEventType.Release -> {
-                    val quick = ch.uptimeMillis - downAt < 350
-                    val still = abs(ch.position.x - downX) < 30 && abs(ch.position.y - downY) < 30
-                    if (quick && still) {
-                        val now = ch.uptimeMillis
-                        taps.addLast(now)
-                        while (taps.isNotEmpty() && now - taps.first() > Emergency.WINDOW_MS) taps.removeFirst()
-                        if (taps.size >= Emergency.TAPS) {
-                            taps.clear()
-                            onTrigger()
-                        }
-                    }
-                }
+            val down = awaitPointerEvent(PointerEventPass.Initial)
+            if (down.type != PointerEventType.Press) continue
+            val start = down.changes.firstOrNull() ?: continue
+            val t0 = start.uptimeMillis
+            val p0 = start.position
+            var held = false
+            var moved = false
+            var upAt: Long
+            while (true) {
+                val ev = if (held) awaitPointerEvent(PointerEventPass.Initial)
+                else withTimeoutOrNull(600) { awaitPointerEvent(PointerEventPass.Initial) }
+                if (ev == null) { held = true; if (!moved) onHold(); continue }
+                val c = ev.changes.firstOrNull() ?: continue
+                if ((c.position - p0).getDistance() > 30f) moved = true
+                if (ev.type == PointerEventType.Release) { upAt = c.uptimeMillis; break }
+            }
+            when (detector.onTouch(t0, upAt, moved)) {
+                Emergency.Action.CALL -> onCall()
+                Emergency.Action.TEXT -> onText()
+                null -> {}
             }
         }
     }
 }
 
-/** Full-screen red countdown; tap anywhere to cancel. Calls when it reaches zero. */
+/** Full-screen red countdown; tap anywhere to cancel. Then calls or texts. */
 @Composable
 fun EmergencyOverlay() {
     val context = LocalContext.current
     val left = Emergency.countdown.value ?: return
-    var problem by remember { mutableStateOf<String?>(null) }
+    val what = Emergency.action.value ?: Emergency.Action.CALL
+    var status by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        problem = null
+        status = null; result = null
         var n = Emergency.COUNTDOWN_S
         while (n > 0 && Emergency.countdown.value != null) {
             Emergency.buzz(context)
@@ -145,32 +274,56 @@ fun EmergencyOverlay() {
             if (Emergency.countdown.value != null) Emergency.countdown.value = n
         }
         if (Emergency.countdown.value == null) return@LaunchedEffect // cancelled
-        Emergency.buzz(context, long = true)
-        problem = Emergency.call(context)
-        if (problem == null) Emergency.cancel() else { delay(6000); Emergency.cancel() }
+        Emergency.buzz(context, 600)
+        when (what) {
+            Emergency.Action.CALL -> {
+                val problem = Emergency.call(context)
+                if (problem == null) { Emergency.cancel(); return@LaunchedEffect }
+                result = problem
+            }
+            Emergency.Action.TEXT -> result = Emergency.sendText(context) { status = it }
+        }
+        delay(6000)
+        Emergency.cancel()
     }
+    val busy = left == 0 && result == null
     Box(
-        Modifier.fillMaxSize().background(Color(0xF0B71C1C)).clickable { Emergency.cancel() },
+        Modifier.fillMaxSize().background(Color(0xF0B71C1C)).clickable(enabled = left > 0 || result != null) { Emergency.cancel() },
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val msg = problem
-            if (msg != null) {
-                Text("🆘", fontSize = 34.sp)
-                Text(msg, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 40.dp))
-            } else {
-                Text("🆘 Calling", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(Emergency.number(context).orEmpty(), color = Color.White, fontSize = 15.sp)
-                Text(if (left > 0) "$left" else "…", color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Light)
-                Text("Tap anywhere to cancel", color = Color.White, fontSize = 13.sp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 44.dp),
+        ) {
+            val msg = result
+            when {
+                msg != null -> {
+                    Text(if (msg.endsWith("✓")) "✅" else "🆘", fontSize = 34.sp)
+                    Text(msg, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
+                }
+                busy -> {
+                    Text(if (what == Emergency.Action.TEXT) "📍 Emergency text" else "🆘 Calling", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(status ?: "…", color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
+                }
+                else -> {
+                    val target = if (what == Emergency.Action.TEXT) Emergency.textNumber(context) else Emergency.number(context)
+                    Text(
+                        if (what == Emergency.Action.TEXT) "📍 Texting your location to" else "🆘 Calling",
+                        color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    )
+                    Text(target.orEmpty(), color = Color.White, fontSize = 15.sp)
+                    Text("$left", color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Light)
+                    Text("Tap anywhere to cancel", color = Color.White, fontSize = 13.sp)
+                }
             }
         }
     }
 }
 
-/** Dialog to set (or clear) the emergency number; asks for call permission so it can dial directly. */
+/** Set (or clear) the number the 5-tap emergency call dials. */
 @Composable
-fun EmergencyNumberDialog(onDone: () -> Unit, askCallPermission: () -> Unit) {
+fun EmergencyNumberDialog(onDone: () -> Unit, askPermissions: () -> Unit) {
     val context = LocalContext.current
     var text by remember { mutableStateOf(Emergency.number(context).orEmpty()) }
     AlertDialog(
@@ -185,8 +338,7 @@ fun EmergencyNumberDialog(onDone: () -> Unit, askCallPermission: () -> Unit) {
                 )
                 OutlinedTextField(
                     value = text, onValueChange = { text = it },
-                    label = { Text("Your phone's number") },
-                    singleLine = true,
+                    label = { Text("Your phone's number") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.padding(top = 8.dp),
                 )
@@ -195,7 +347,48 @@ fun EmergencyNumberDialog(onDone: () -> Unit, askCallPermission: () -> Unit) {
         confirmButton = {
             TextButton(onClick = {
                 Emergency.setNumber(context, text.ifBlank { null })
-                if (text.isNotBlank() && !context.hasPermission(Manifest.permission.CALL_PHONE)) askCallPermission()
+                if (text.isNotBlank()) askPermissions()
+                onDone()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
+}
+
+/** Set (or clear) the emergency text contact and message. */
+@Composable
+fun EmergencyTextDialog(onDone: () -> Unit, askPermissions: () -> Unit) {
+    val context = LocalContext.current
+    var number by remember { mutableStateOf(Emergency.textNumber(context).orEmpty()) }
+    var message by remember { mutableStateOf(Emergency.textMessage(context)) }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("📍 Emergency text", fontSize = 16.sp) },
+        text = {
+            Column {
+                Text(
+                    "On the watch face: tap, hold, tap, hold, tap. After a ${Emergency.COUNTDOWN_S}-second countdown " +
+                        "the watch texts this contact your message and a map link to where you are.",
+                    fontSize = 12.sp, lineHeight = 15.sp,
+                )
+                OutlinedTextField(
+                    value = number, onValueChange = { number = it },
+                    label = { Text("Emergency contact's number") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                OutlinedTextField(
+                    value = message, onValueChange = { message = it },
+                    label = { Text("Message") }, maxLines = 2,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                Emergency.setTextNumber(context, number.ifBlank { null })
+                Emergency.setTextMessage(context, message)
+                if (number.isNotBlank()) askPermissions()
                 onDone()
             }) { Text("Save") }
         },

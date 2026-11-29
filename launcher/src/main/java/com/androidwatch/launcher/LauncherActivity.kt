@@ -208,9 +208,15 @@ class LauncherActivity : ComponentActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
-    /** So the emergency call can dial directly instead of just opening the dialer. */
-    fun askCallPermission() {
-        requestPermissions.launch(arrayOf(Manifest.permission.CALL_PHONE))
+    /** Call: dial directly instead of just opening the dialer. Text: send SMS and use precise location. */
+    fun askEmergencyPermissions(text: Boolean) {
+        val wanted = if (text) {
+            arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        } else {
+            arrayOf(Manifest.permission.CALL_PHONE)
+        }
+        val missing = wanted.filter { !hasPermission(it) }
+        if (missing.isNotEmpty()) requestPermissions.launch(missing.toTypedArray())
     }
 
     /** Round face's calendar line asks again if the permission was declined. */

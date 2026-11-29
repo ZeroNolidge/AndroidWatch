@@ -142,13 +142,14 @@ class CurvedFaceScreenshotTest {
 
     @Test fun emergencyCountdown() {
         RoundScreen.mode.value = RoundScreen.Mode.ON
+        Emergency.action.value = Emergency.Action.TEXT
         Emergency.countdown.value = 3
         paparazzi.snapshot {
             androidx.compose.foundation.layout.Box(
                 androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color.Black),
             ) { EmergencyOverlay() }
         }
-        Emergency.countdown.value = null
+        Emergency.cancel()
     }
 
     @Test fun face() {

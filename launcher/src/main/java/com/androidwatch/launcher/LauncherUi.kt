@@ -96,7 +96,13 @@ fun LauncherApp(
         ) { page ->
             when (page) {
                 PAGE_WEATHER -> WeatherPage(state, onWeatherTapped)
-                PAGE_FACE -> Box(Modifier.fillMaxSize().emergencyTaps { Emergency.trigger(ctx) }) {
+                PAGE_FACE -> Box(
+                    Modifier.fillMaxSize().emergencyGestures(
+                        onHold = { Emergency.buzz(ctx, 40) },
+                        onCall = { Emergency.trigger(ctx, Emergency.Action.CALL) },
+                        onText = { Emergency.trigger(ctx, Emergency.Action.TEXT) },
+                    ),
+                ) {
                     if (isRoundScreen()) RoundWatchFace(
                     state = state,
                     stepsAvailable = stepsAvailable,
@@ -305,7 +311,18 @@ private fun AppDrawer(
                 if (editing) {
                     EmergencyNumberDialog(
                         onDone = { editing = false; number = Emergency.number(context) },
-                        askCallPermission = { (context as? LauncherActivity)?.askCallPermission() },
+                        askPermissions = { (context as? LauncherActivity)?.askEmergencyPermissions(text = false) },
+                    )
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                var editing by remember { mutableStateOf(false) }
+                var contact by remember { mutableStateOf(Emergency.textNumber(context)) }
+                SettingRow("📍 Emergency text", contact ?: "SET CONTACT", on = contact != null, onClick = { editing = true })
+                if (editing) {
+                    EmergencyTextDialog(
+                        onDone = { editing = false; contact = Emergency.textNumber(context) },
+                        askPermissions = { (context as? LauncherActivity)?.askEmergencyPermissions(text = true) },
                     )
                 }
             }
