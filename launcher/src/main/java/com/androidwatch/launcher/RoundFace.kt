@@ -324,7 +324,26 @@ private fun BatteryBadge(pct: Int, charging: Boolean, r: Dp, modifier: Modifier)
         val tl = Offset(center.x - rr, center.y - rr)
         val left = pct.coerceIn(0, 100) / 100f
         val color = if (pct <= 20 && !charging) HeartRed else BatteryGreen
-        drawArc(color, -90f + 360f * (1 - left), 360f * left, false, tl, Size(rr * 2, rr * 2), style = Stroke(stroke))
+        if (left <= 0f) return@BadgeBox
+        // Leave room for the point so the whole shape still ends at the charge level.
+        val tipDeg = Math.toDegrees((stroke * 2.4f / rr).toDouble()).toFloat()
+        val startDeg = -90f + 360f * (1 - left)
+        val bodyStart = if (left < 1f) startDeg + tipDeg else startDeg
+        val sweep = (270f - bodyStart).coerceAtLeast(0f)
+        drawArc(color, bodyStart, sweep, false, tl, Size(rr * 2, rr * 2), style = Stroke(stroke, cap = StrokeCap.Butt))
+        if (left < 1f) {
+            // The moving end comes to a point (">"), aimed clockwise into the used (black) part.
+            val base = Math.toRadians(bodyStart.toDouble())
+            val tip = Math.toRadians(startDeg.toDouble())
+            val inner = rr - stroke / 2
+            val outer = rr + stroke / 2
+            drawPath(Path().apply {
+                moveTo(center.x + outer * cos(base).toFloat(), center.y + outer * sin(base).toFloat())
+                lineTo(center.x + rr * cos(tip).toFloat(), center.y + rr * sin(tip).toFloat())
+                lineTo(center.x + inner * cos(base).toFloat(), center.y + inner * sin(base).toFloat())
+                close()
+            }, color)
+        }
     }) {
         Text(
             if (pct < 0) "–" else (if (charging) "⚡" else "") + pct,
