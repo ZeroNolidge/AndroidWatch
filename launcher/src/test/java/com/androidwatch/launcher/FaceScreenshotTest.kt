@@ -129,3 +129,45 @@ class RoundFaceScreenshotTest {
         paparazzi.snapshot { LauncherApp(state(), true, {}, {}, heartAvailable = true) }
     }
 }
+
+/** New round layout (curved badges, calendar top, notifications bottom) at the round watch's 466×466 @ 240 dpi. */
+class CurvedFaceScreenshotTest {
+    @get:Rule
+    val paparazzi = Paparazzi(
+        deviceConfig = DeviceConfig(
+            screenWidth = 466, screenHeight = 466, xdpi = 240, ydpi = 240,
+            density = Density.create(240), orientation = ScreenOrientation.PORTRAIT,
+        ),
+    )
+
+    @Test fun face() {
+        RoundScreen.mode.value = RoundScreen.Mode.ON
+        val hour = 3_600_000L
+        val start = System.currentTimeMillis() / hour * hour
+        // 6 h rain, 5 h cloudy, 1 h sun
+        val codes = listOf(61, 61, 61, 3, 3, 61, 61, 61, 3, 3, 3, 0, 0)
+        val hours = codes.mapIndexed { i, c -> HourForecast(start + i * hour, 9, if (c == 61) 80 else 10, if (c == 61) 1.0 else 0.0, 0.0, c) }
+        val state = FaceState().apply {
+            battery.intValue = 57
+            steps.value = 8277
+            heartRate.value = 104; heartMeasuring.value = true
+            weather.value = Weather(38, "°F", "Rain", "🌧️")
+            forecast.value = Forecast(hours, emptyList(), 41, 33, "°F", System.currentTimeMillis())
+            claudeUnread.intValue = 1
+        }
+        NotificationFeed.connected.value = true
+        NotificationFeed.items.value = listOf(
+            FeedItem("a", "Messages", "Alex", "Lunch at 12:30?", System.currentTimeMillis(), null),
+            FeedItem("b", "Gmail", "Order shipped", "", System.currentTimeMillis(), null),
+            FeedItem("c", "Calendar", "Reminder", "", System.currentTimeMillis(), null),
+        )
+        val event = NextEvent(1, "Dentist appointment", System.currentTimeMillis() + 2 * hour, System.currentTimeMillis() + 3 * hour, false, null)
+        paparazzi.snapshot {
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color.Black),
+            ) {
+                RoundWatchFace(state, true, {}, {}, {}, {}, heart = {}, previewEvent = event)
+            }
+        }
+    }
+}

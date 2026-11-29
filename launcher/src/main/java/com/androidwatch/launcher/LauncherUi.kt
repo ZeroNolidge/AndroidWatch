@@ -402,112 +402,6 @@ private fun SettingRow(label: String, value: String, on: Boolean, onClick: () ->
     }
 }
 
-/**
- * Watch face for round screens: everything stacked down the middle, where the
- * circle is widest, and sized to the screen so nothing falls off the edge.
- */
-@Composable
-private fun RoundWatchFace(
-    state: FaceState,
-    stepsAvailable: Boolean,
-    onLaunch: (AppEntry) -> Unit,
-    onOpenApps: () -> Unit,
-    onWeatherTapped: () -> Unit,
-    onOpenClaude: () -> Unit,
-    heart: (() -> Unit)? = null,
-) {
-    val context = LocalContext.current
-    var now by remember { mutableStateOf(LocalDateTime.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = LocalDateTime.now()
-            delay(1000L - System.currentTimeMillis() % 1000L)
-        }
-    }
-    val cfg = LocalConfiguration.current
-    val d = minOf(cfg.screenWidthDp, cfg.screenHeightDp).toFloat()
-    val timePattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
-    val small = (d * 0.056f).coerceIn(11f, 15f).sp
-
-    // Ring and content are layered (Box), not stacked.
-    Box(Modifier.fillMaxSize()) {
-    // Dial ring: next 12 h of rain/snow around the edge, plus steps progress.
-    DialRing(
-        forecast = state.forecast.value,
-        nowMillis = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
-        stepsFraction = if (stepsAvailable) state.steps.value?.let { it / STEP_GOAL.toFloat() } else null,
-    )
-    Column(
-        Modifier
-            .fillMaxSize()
-            // The dial ring and the steps arc take the outer ~8% of the circle; stay inside them.
-            .padding(top = (d * 0.115f).dp, bottom = (d * 0.11f).dp, start = (d * 0.13f).dp, end = (d * 0.13f).dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Heart, battery and weather, short enough for the narrow top of the circle.
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            heart?.let { HeartText(state, small, it) }
-            val battery = state.battery.intValue
-            if (battery >= 0) {
-                Text(
-                    (if (state.charging.value) "⚡" else "🔋") + "$battery%",
-                    color = if (battery <= 15 && !state.charging.value) Color(0xFFEF5350) else Color.White,
-                    fontSize = small,
-                )
-            }
-            val weather = state.weather.value
-            Text(
-                if (weather != null) "${weather.icon}${weather.temperature}°" else "🌡…",
-                color = if (weather != null) Color.White else Muted, fontSize = small,
-                modifier = Modifier.clickable(onClick = onWeatherTapped),
-            )
-        }
-
-        Spacer(Modifier.weight(1f))
-        Text(
-            now.format(DateTimeFormatter.ofPattern(timePattern)),
-            color = Color.White, fontSize = (d * 0.21f).sp, fontWeight = FontWeight.Light, maxLines = 1,
-        )
-        Text(now.format(DateTimeFormatter.ofPattern("EEE, MMM d")), color = Accent, fontSize = (d * 0.064f).sp)
-        ForecastLine(state, fontSize = small)
-        // On small round screens the inner orange arc already shows steps; skip the number.
-        if (stepsAvailable && d >= 280f) {
-            var showDebug by remember { mutableStateOf(false) }
-            Text(
-                "👟 ${state.steps.value ?: "–"}",
-                color = Color.White, fontSize = small,
-                modifier = Modifier.clickable { showDebug = !showDebug }.padding(top = 2.dp),
-            )
-            if (showDebug) {
-                Text(
-                    state.stepsDebug.value, color = Muted, fontSize = 9.sp, lineHeight = 11.sp,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-
-        Spacer(Modifier.weight(1f))
-        ClaudeBubble(state, onOpenClaude, Modifier.widthIn(max = (d * 0.7f).dp))
-
-        Spacer(Modifier.weight(1f))
-        // Bottom of the circle is narrow: two pinned apps either side of the app-list button.
-        val favApps = state.favorites.value.mapNotNull { pkg -> state.apps.value.firstOrNull { it.packageName == pkg } }.take(2)
-        val icon = (d * 0.13f).coerceIn(30f, 42f).dp
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            favApps.getOrNull(0)?.let { app ->
-                Image(app.icon.asImageBitmap(), app.label, Modifier.size(icon).clickable { onLaunch(app) })
-            }
-            Box(
-                Modifier.size(icon).background(Chip, RoundedCornerShape(50)).clickable(onClick = onOpenApps),
-                contentAlignment = Alignment.Center,
-            ) { Text("⋯", color = Color.White, fontSize = 20.sp) }
-            favApps.getOrNull(1)?.let { app ->
-                Image(app.icon.asImageBitmap(), app.label, Modifier.size(icon).clickable { onLaunch(app) })
-            }
-        }
-    }
-    }
-}
 
 private const val PAGE_WEATHER = 0
 private const val PAGE_FACE = 1
@@ -533,7 +427,7 @@ private fun ForecastLine(state: FaceState, fontSize: androidx.compose.ui.unit.Te
  * toward the daily goal.
  */
 @Composable
-private fun DialRing(forecast: Forecast?, nowMillis: Long, stepsFraction: Float?) {
+internal fun DialRing(forecast: Forecast?, nowMillis: Long, stepsFraction: Float?) {
     val zone = java.time.ZoneId.systemDefault()
     fun angleOf(t: Long): Float {
         val z = java.time.Instant.ofEpochMilli(t).atZone(zone)

@@ -122,6 +122,7 @@ class LauncherActivity : ComponentActivity() {
                 add(Manifest.permission.ACTIVITY_RECOGNITION)
             }
             if (heart.available && !heart.hasPermission) add(Manifest.permission.BODY_SENSORS)
+            if (!hasPermission(CalendarSource.PERMISSION)) add(CalendarSource.PERMISSION)
             // Android 13+: without this, Claude replies arrive silently.
             if (Build.VERSION.SDK_INT >= 33 && !hasPermission(Manifest.permission.POST_NOTIFICATIONS)) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
@@ -205,6 +206,11 @@ class LauncherActivity : ComponentActivity() {
             Sensitivity.HIGH -> "Raise to wake: high sensitivity. May also wake by accident now and then."
         }
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    /** Round face's calendar line asks again if the permission was declined. */
+    fun askCalendar() {
+        requestPermissions.launch(arrayOf(CalendarSource.PERMISSION))
     }
 
     private fun toggleFavorite(app: AppEntry) {

@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <!-- Heart rate on the face (short bursts only). -->
     <uses-permission android:name="android.permission.BODY_SENSORS" />
+    <!-- Round face: next calendar event at the top. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Raise to wake: keep sensing with the screen off, then turn the screen on. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -74,6 +76,17 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Waiting for a reply to a message the user just sent" />
+        </service>
+
+        <!-- Round face: latest notification at the bottom (needs notification access). -->
+        <service
+            android:name=".FaceNotificationListener"
+            android:exported="true"
+            android:label="Watch Face"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
         <service
