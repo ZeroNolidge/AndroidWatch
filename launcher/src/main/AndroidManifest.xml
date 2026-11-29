@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.BODY_SENSORS" />
     <!-- Round face: next calendar event at the top. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Emergency call: tap the face 5 times → the watch's SIM calls your phone. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Raise to wake: keep sensing with the screen off, then turn the screen on. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

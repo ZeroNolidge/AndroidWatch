@@ -86,7 +86,8 @@ fun LauncherApp(
         if (pager.currentPage != PAGE_FACE) scope.launch { pager.animateScrollToPage(PAGE_FACE) }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    val ctx = LocalContext.current
+    MaterialTheme(colorScheme = darkColorScheme()) { Box(Modifier.fillMaxSize()) {
         HorizontalPager(
             state = pager,
             modifier = Modifier
@@ -95,7 +96,8 @@ fun LauncherApp(
         ) { page ->
             when (page) {
                 PAGE_WEATHER -> WeatherPage(state, onWeatherTapped)
-                PAGE_FACE -> if (isRoundScreen()) RoundWatchFace(
+                PAGE_FACE -> Box(Modifier.fillMaxSize().emergencyTaps { Emergency.trigger(ctx) }) {
+                    if (isRoundScreen()) RoundWatchFace(
                     state = state,
                     stepsAvailable = stepsAvailable,
                     onLaunch = onLaunch,
@@ -112,10 +114,13 @@ fun LauncherApp(
                     onOpenClaude = onOpenClaude,
                     heart = if (heartAvailable) onMeasureHeart else null,
                 )
+                }
                 else -> AppDrawer(state, onLaunch, onToggleFavorite, onToggleRaiseToWake)
             }
         }
-    }
+        // Emergency countdown sits above everything.
+        EmergencyOverlay()
+    } }
 }
 
 // ---------------------------------------------------------------- Face
@@ -293,6 +298,17 @@ private fun AppDrawer(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Watch Face settings scroll with the list (so they can reach the middle of a round screen).
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                var editing by remember { mutableStateOf(false) }
+                var number by remember { mutableStateOf(Emergency.number(context)) }
+                SettingRow("🆘 Emergency call", number ?: "SET NUMBER", on = number != null, onClick = { editing = true })
+                if (editing) {
+                    EmergencyNumberDialog(
+                        onDone = { editing = false; number = Emergency.number(context) },
+                        askCallPermission = { (context as? LauncherActivity)?.askCallPermission() },
+                    )
+                }
+            }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 var isHome by remember { mutableStateOf(HomeApp.isDefault(context)) }
                 val ask = androidx.activity.compose.rememberLauncherForActivityResult(

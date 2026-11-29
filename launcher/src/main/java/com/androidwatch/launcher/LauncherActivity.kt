@@ -208,6 +208,11 @@ class LauncherActivity : ComponentActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
+    /** So the emergency call can dial directly instead of just opening the dialer. */
+    fun askCallPermission() {
+        requestPermissions.launch(arrayOf(Manifest.permission.CALL_PHONE))
+    }
+
     /** Round face's calendar line asks again if the permission was declined. */
     fun askCalendar() {
         requestPermissions.launch(arrayOf(CalendarSource.PERMISSION))
