@@ -282,23 +282,30 @@ private fun BadgeBox(r: Dp, modifier: Modifier, ring: androidx.compose.ui.graphi
     }
 }
 
-/** Red outline with a subtle notch at the top: a heart, roughly. */
+/** Red outline with a slight, smooth dip at the top: a soft hint of a heart. */
 @Composable
 private fun HeartBadge(state: FaceState, r: Dp, modifier: Modifier) {
     val bpm = state.heartRate.value
     val live = state.heartMeasuring.value && bpm != null
     BadgeBox(r, modifier, ring = { stroke ->
         val color = if (live) HeartRed else HeartRed.copy(alpha = 0.6f)
+        // A circle whose top dips gently inward: the radius shrinks smoothly near 12 o'clock
+        // (a bell curve, about 10% deep and ~35° wide), so there are no corners, just soft curves.
         val rr = size.minDimension / 2 - stroke / 2
-        val tl = Offset(center.x - rr, center.y - rr)
-        val gap = 8f
-        drawArc(color, -90f + gap, 360f - 2 * gap, false, tl, Size(rr * 2, rr * 2), style = Stroke(stroke, cap = StrokeCap.Round))
-        val a1 = Math.toRadians((-90.0 - gap)); val a2 = Math.toRadians((-90.0 + gap))
-        val path = Path().apply {
-            moveTo(center.x + rr * cos(a1).toFloat(), center.y + rr * sin(a1).toFloat())
-            lineTo(center.x, center.y - rr + stroke * 0.75f)   // a shallow dip, under one stroke deep
-            lineTo(center.x + rr * cos(a2).toFloat(), center.y + rr * sin(a2).toFloat())
+        val path = Path()
+        val steps = 144
+        for (i in 0..steps) {
+            val deg = -90.0 + 360.0 * i / steps
+            val fromTop = deg - (-90.0)
+            val dist = minOf(fromTop, 360.0 - fromTop)            // degrees away from 12 o'clock
+            val dip = 0.1 * Math.exp(-(dist / 17.0) * (dist / 17.0))
+            val r = rr * (1 - dip).toFloat()
+            val a = Math.toRadians(deg)
+            val x = center.x + r * cos(a).toFloat()
+            val y = center.y + r * sin(a).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
+        path.close()
         drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }) {
         Text(
