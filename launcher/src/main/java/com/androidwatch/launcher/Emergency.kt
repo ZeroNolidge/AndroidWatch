@@ -132,7 +132,7 @@ object Emergency {
     suspend fun sendText(context: Context, onStatus: (String) -> Unit): String {
         val number = textNumber(context) ?: return "No emergency contact set"
         simProblem(context)?.let { return it }
-        if (!context.hasPermission(Manifest.permission.SEND_SMS)) return "Texting isn't allowed: open the app list → 📍 Emergency text and allow SMS."
+        val canSend = context.hasPermission(Manifest.permission.SEND_SMS)
         onStatus("Finding your location…")
         val loc = locate(context)
         val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(loc?.time ?: System.currentTimeMillis()))
@@ -143,6 +143,20 @@ object Emergency {
             "unknown (no GPS fix)"
         }
         val body = "🆘 EMERGENCY from my watch: ${textMessage(context)} My location: $where"
+        if (!canSend) {
+            // SMS permission is a "restricted setting" for sideloaded apps (Android 13+). Without it,
+            // open the messaging app with everything filled in; one tap on Send finishes it.
+            return try {
+                context.startActivity(
+                    Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number)))
+                        .putExtra("sms_body", body)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                "Message ready: tap Send. (Allow SMS for Watch Face to send automatically.)"
+            } catch (e: Exception) {
+                "Couldn't open messaging: ${e.message}"
+            }
+        }
         onStatus("Sending text…")
         return try {
             val sms = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
