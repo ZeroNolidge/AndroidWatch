@@ -155,6 +155,7 @@ class LauncherActivity : ComponentActivity() {
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         steps.start()
         heart.measure()
+        NotificationFeed.loadPhone(this)
         refreshWeather(force = false)
         refreshClaude()
     }

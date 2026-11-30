@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Phone notifications shared with the Watch Face. Signature: only this project's apps. -->
+    <permission
+        android:name="com.androidwatch.permission.PHONE_FEED"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.androidwatch.permission.PHONE_FEED" />
+
     <!-- Ask to be exempt from battery optimisation so the Bluetooth link survives. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
@@ -36,6 +42,16 @@
             android:foregroundServiceType="connectedDevice" />
 
         <receiver android:name=".ActionReceiver" android:exported="false" />
+
+        <!-- The Watch Face asks for the current notifications when it opens. -->
+        <receiver
+            android:name=".FaceRequestReceiver"
+            android:exported="true"
+            android:permission="com.androidwatch.permission.PHONE_FEED">
+            <intent-filter>
+                <action android:name="com.androidwatch.PHONE_FEED_REQUEST" />
+            </intent-filter>
+        </receiver>
 
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>

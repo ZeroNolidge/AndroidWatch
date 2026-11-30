@@ -227,6 +227,8 @@ class LinkService : Service() {
                 nm.cancel(notificationId(key))
             }
         }
+        // Keep the Watch Face's notification line in step.
+        if (msg.optString("t") in setOf("clear", "post", "remove")) FaceBridge.publish(this)
     }
 
     private fun showNotification(n: PhoneNotification, alert: Boolean) {
@@ -305,6 +307,7 @@ class LinkService : Service() {
             sendOrWarn(context, JSONObject().put("t", "dismiss").put("key", key))
             WatchState.notifications.removeAll { it.key == key }
             context.getSystemService(NotificationManager::class.java).cancel(notificationId(key))
+            FaceBridge.publish(context)
         }
 
         fun action(context: Context, key: String, index: Int) =

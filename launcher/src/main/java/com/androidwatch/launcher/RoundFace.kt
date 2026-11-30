@@ -197,17 +197,20 @@ fun RoundWatchFace(
                 .padding(bottom = d * 0.13f)
                 .width(d * 0.6f)
                 .clickable {
-                    val latest = NotificationFeed.items.value.firstOrNull()
+                    val latest = NotificationFeed.all().firstOrNull()
                     when {
-                        !NotificationFeed.hasAccess(context) -> NotificationFeed.openAccessSettings(context)
                         latest != null -> NotificationFeed.open(context, latest)
+                        !NotificationFeed.phoneLinkInstalled(context) && !NotificationFeed.hasAccess(context) ->
+                            NotificationFeed.openAccessSettings(context)
                     }
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val items = NotificationFeed.items.value
+            // Reading these states makes the line refresh when either list changes.
+            NotificationFeed.items.value; NotificationFeed.phoneItems.value
+            val items = NotificationFeed.all()
             when {
-                !NotificationFeed.connected.value && !NotificationFeed.hasAccess(context) ->
+                items.isEmpty() && !NotificationFeed.phoneLinkInstalled(context) && !NotificationFeed.hasAccess(context) ->
                     BottomLines("Tap to show notifications here", null, dv)
                 items.isEmpty() -> BottomLines("No notifications", null, dv, dim = true)
                 else -> BottomLines(

@@ -19,6 +19,8 @@ data class FeedItem(
     val text: String,
     val time: Long,
     val open: PendingIntent?,
+    /** Came from your phone via Phone Link. */
+    val fromPhone: Boolean = false,
 ) {
     /** "Alex: Lunch at 12:30?" */
     val line get() = listOf(title, text).filter { it.isNotBlank() }.joinToString(": ")
@@ -29,8 +31,52 @@ data class FeedItem(
  * notifications, because Phone Link shows them as watch notifications.
  */
 object NotificationFeed {
+    /** The watch's own notifications (needs notification access). */
     val items = mutableStateOf<List<FeedItem>>(emptyList())
     val connected = mutableStateOf(false)
+    /** Your phone's notifications, shared by Phone Link (no special access needed). */
+    val phoneItems = mutableStateOf<List<FeedItem>>(emptyList())
+
+    private const val PHONE_LINK = "com.androidwatch.phonelink"
+    const val PERMISSION = "com.androidwatch.permission.PHONE_FEED"
+
+    /** Everything for the face, newest first. Phone Link's own watch notifications are
+     *  skipped from the watch list because the same ones arrive directly from Phone Link. */
+    fun all(): List<FeedItem> =
+        (phoneItems.value + items.value.filter { !it.key.contains("|$PHONE_LINK|") }).sortedByDescending { it.time }
+
+    fun phoneLinkInstalled(context: Context) =
+        runCatching { context.packageManager.getPackageInfo(PHONE_LINK, 0); true }.getOrDefault(false)
+
+    /** Restores the last phone list (e.g. after the watch restarts) and asks Phone Link for the current one. */
+    fun loadPhone(context: Context) {
+        if (phoneItems.value.isEmpty()) {
+            context.getSharedPreferences("phone_feed", Context.MODE_PRIVATE).getString("items", null)
+                ?.let { phoneItems.value = parsePhone(it) }
+        }
+        context.sendBroadcast(Intent("com.androidwatch.PHONE_FEED_REQUEST").setPackage(PHONE_LINK), PERMISSION)
+    }
+
+    fun onPhoneFeed(context: Context, json: String) {
+        phoneItems.value = parsePhone(json)
+        context.getSharedPreferences("phone_feed", Context.MODE_PRIVATE).edit().putString("items", json).apply()
+    }
+
+    private fun parsePhone(json: String): List<FeedItem> = runCatching {
+        val arr = org.json.JSONArray(json)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            FeedItem(
+                key = "phone|" + o.optString("key"),
+                app = o.optString("app"),
+                title = o.optString("title"),
+                text = o.optString("text"),
+                time = o.optLong("time"),
+                open = null,
+                fromPhone = true,
+            )
+        }
+    }.getOrDefault(emptyList())
 
     fun hasAccess(context: Context): Boolean = runCatching { checkAccess(context) }.getOrDefault(false)
 
@@ -50,6 +96,12 @@ object NotificationFeed {
 
     /** Opens what the notification points at (the chat, the app...). */
     fun open(context: Context, item: FeedItem) {
+        if (item.fromPhone) {
+            // Phone notifications are read, replied to and dismissed in Phone Link.
+            context.packageManager.getLaunchIntentForPackage(PHONE_LINK)
+                ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            return
+        }
         val pi = item.open
         if (pi == null) {
             context.packageManager.getLaunchIntentForPackage(item.key.substringAfter('|').substringBefore('|'))
@@ -119,5 +171,13 @@ class FaceNotificationListener : NotificationListenerService() {
 
     private fun refresh() {
         NotificationFeed.rebuild(this, runCatching { activeNotifications }.getOrNull())
+    }
+}
+
+/** Receives your phone's notifications from Phone Link (signature-protected). */
+class PhoneFeedReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != "com.androidwatch.PHONE_FEED") return
+        NotificationFeed.onPhoneFeed(context, intent.getStringExtra("items") ?: "[]")
     }
 }

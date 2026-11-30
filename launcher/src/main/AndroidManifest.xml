@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Phone notifications shared by Phone Link. Signature: only this project's apps. -->
+    <permission
+        android:name="com.androidwatch.permission.PHONE_FEED"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.androidwatch.permission.PHONE_FEED" />
+
     <!-- Weather: approximate location + internet. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -84,6 +90,16 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Waiting for a reply to a message the user just sent" />
         </service>
+
+        <!-- Your phone's notifications from Phone Link (no notification access needed). -->
+        <receiver
+            android:name=".PhoneFeedReceiver"
+            android:exported="true"
+            android:permission="com.androidwatch.permission.PHONE_FEED">
+            <intent-filter>
+                <action android:name="com.androidwatch.PHONE_FEED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Round face: latest notification at the bottom (needs notification access). -->
         <service
