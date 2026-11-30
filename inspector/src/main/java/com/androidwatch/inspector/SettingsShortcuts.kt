@@ -72,6 +72,19 @@ fun SettingsShortcutsCard() {
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            // The notification shade, for watches without the swipe-down gesture.
+            listOf(
+                "🔔 Notifications" to { Shade.openOrExplain(context) },
+                "Quick settings" to { Shade.openOrExplain(context, quickSettings = true) },
+                "🔔 Floating bubble" to { Shade.startBubble(context) },
+            ).forEach { (label, action) ->
+                Button(
+                    onClick = action,
+                    modifier = Modifier.heightIn(min = 34.dp),
+                    contentPadding = ButtonDefaults.TextButtonContentPadding,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5), contentColor = Color.White),
+                ) { Text(label, fontSize = 11.sp, maxLines = 1) }
+            }
             SHORTCUTS.forEach { (label, action) ->
                 Button(
                     onClick = { open(context, action, label) },

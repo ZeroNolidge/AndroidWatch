@@ -5,6 +5,11 @@
     <uses-permission android:name="android.permission.BODY_SENSORS" />
     <!-- Updates card: download new versions of the watch apps and install them. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Settings shortcuts: open the notification shade, and a floating bell that does it over any screen. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Listing nearby cell towers (to see which mobile bands the watch can use). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -37,5 +42,13 @@
             </intent-filter>
         </activity>
         <receiver android:name=".InstallResultReceiver" android:exported="false" />
+        <service
+            android:name=".NotificationBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating button that opens the notification shade on watches without the swipe gesture" />
+        </service>
     </application>
 </manifest>
