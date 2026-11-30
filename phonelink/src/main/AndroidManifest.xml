@@ -38,8 +38,11 @@
         <!-- Keeps the Bluetooth connection to the phone alive in the background. -->
         <service
             android:name=".LinkService"
-            android:exported="false"
+            android:exported="true"
+            android:permission="com.androidwatch.permission.PHONE_FEED"
             android:foregroundServiceType="connectedDevice" />
+        <!-- Exported only to this project's apps (signature permission): the Watch Face
+             restarts the link whenever it's shown, in case the watch stopped it. -->
 
         <receiver android:name=".ActionReceiver" android:exported="false" />
 

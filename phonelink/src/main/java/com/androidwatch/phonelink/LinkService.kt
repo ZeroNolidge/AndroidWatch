@@ -85,11 +85,23 @@ class LinkService : Service() {
                 vibrationPattern = longArrayOf(0, 800, 400, 800, 400, 800, 400, 800)
             },
         )
-        startForeground(STATUS_ID, statusNotification("Connecting…"))
+        try {
+            startForeground(STATUS_ID, statusNotification("Connecting…"))
+        } catch (_: Exception) {
+            // e.g. Bluetooth permission not granted yet: open Phone Link to fix it.
+            stopSelf()
+            return
+        }
         instance = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (instance == null) return START_NOT_STICKY // couldn't start in the foreground (see onCreate)
+        if (Prefs.phoneAddress(this) == null) {
+            // Not set up yet (e.g. started by the Watch Face): nothing to connect to.
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_RESTART) stopLoop()
         if (!running) startLoop()
         return START_STICKY

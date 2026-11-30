@@ -155,6 +155,7 @@ class LauncherActivity : ComponentActivity() {
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         steps.start()
         heart.measure()
+        keepPhoneLinkRunning()
         NotificationFeed.loadPhone(this)
         refreshWeather(force = false)
         refreshClaude()
@@ -218,6 +219,18 @@ class LauncherActivity : ComponentActivity() {
         }
         val missing = wanted.filter { !hasPermission(it) }
         if (missing.isNotEmpty()) requestPermissions.launch(missing.toTypedArray())
+    }
+
+    /**
+     * Some watches stop Phone Link in the background, dropping the Bluetooth link.
+     * While the face is on screen Android lets us start it again (no-op if it's running).
+     */
+    private fun keepPhoneLinkRunning() {
+        runCatching {
+            startForegroundService(
+                Intent().setClassName("com.androidwatch.phonelink", "com.androidwatch.phonelink.LinkService"),
+            )
+        }
     }
 
     /** Round face's calendar line asks again if the permission was declined. */
