@@ -143,6 +143,14 @@ class ClaudeActivity : ComponentActivity() {
     // ------------------------------------------------------------ actions
 
     private fun addProject(setupText: String) {
+        // Scanned the Jarvis API key QR here by mistake? Hand it to Jarvis instead of failing.
+        com.androidwatch.launcher.jarvis.JarvisKey.parse(setupText)?.let { key ->
+            com.androidwatch.launcher.jarvis.JarvisKey.set(this, key)
+            Toast.makeText(this, "That was the Jarvis key: saved. Opening Jarvis…", Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, com.androidwatch.launcher.jarvis.JarvisActivity::class.java))
+            finish()
+            return
+        }
         try {
             val project = ClaudeProject.fromJson(JSONObject(setupText.trim()))
             ClaudeProjects.save(this, project)
