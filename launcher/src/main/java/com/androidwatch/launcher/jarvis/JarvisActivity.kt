@@ -93,6 +93,14 @@ class JarvisActivity : ComponentActivity(), JarvisBrain.Listener {
     private var typing by mutableStateOf(false)
 
     private var brain: JarvisBrain? = null
+    private var recognizer: android.speech.SpeechRecognizer? = null
+    private var onDevice = false
+    /** No speech recognition at all: show where to get it. */
+    private var needSpeechApp by mutableStateOf(false)
+
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) startListening() else status = "Jarvis needs the microphone to hear you (or type with ⌨)"
+    }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private val speakBuffer = StringBuilder()
@@ -141,6 +149,7 @@ class JarvisActivity : ComponentActivity(), JarvisBrain.Listener {
     }
 
     override fun onDestroy() {
+        recognizer?.destroy()
         brain?.shutdown()
         tts?.shutdown()
         super.onDestroy()
@@ -160,20 +169,92 @@ class JarvisActivity : ComponentActivity(), JarvisBrain.Listener {
 
     // ------------------------------------------------------------ talking
 
+    /**
+     * Listens with whatever speech recognition the watch has: the standard
+     * recogniser service (Google app or Speech Services by Google), the on-device
+     * one (Android 13+), or Google's voice-input screen. Asks for the mic first.
+     */
     private fun startListening() {
         stopSpeaking()
         brain?.cancel()
-        phase = Phase.LISTENING
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask Jarvis…")
-        try {
-            listen.launch(intent)
-        } catch (_: ActivityNotFoundException) {
-            phase = Phase.IDLE
-            typing = true
-            Toast.makeText(this, "No speech recognition on this watch: type instead (install the Google app for voice)", Toast.LENGTH_LONG).show()
+        recognizer?.destroy(); recognizer = null
+        needSpeechApp = false
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+            return
         }
+        val rec = when {
+            android.speech.SpeechRecognizer.isRecognitionAvailable(this) ->
+                android.speech.SpeechRecognizer.createSpeechRecognizer(this)
+            android.os.Build.VERSION.SDK_INT >= 33 && android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this) ->
+                android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { onDevice = true }
+            else -> null
+        }
+        if (rec == null) {
+            // Last resort: Google's voice-input screen, if some app provides it.
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask Jarvis…")
+            try {
+                phase = Phase.LISTENING
+                listen.launch(intent)
+            } catch (_: ActivityNotFoundException) {
+                phase = Phase.IDLE
+                needSpeechApp = true
+            }
+            return
+        }
+        recognizer = rec
+        phase = Phase.LISTENING
+        heard = ""
+        rec.setRecognitionListener(object : android.speech.RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { status = "Listening… speak now" }
+            override fun onBeginningOfSpeech() { status = "Listening…" }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { status = "Got it…" }
+            override fun onPartialResults(partial: Bundle?) {
+                partial?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    ?.takeIf { it.isNotBlank() }?.let { heard = it }
+            }
+            override fun onResults(results: Bundle?) {
+                status = null
+                val words = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (words.isNullOrBlank()) { phase = Phase.IDLE; status = "Didn't catch that. Tap the mic to try again" }
+                else send(words)
+            }
+            override fun onError(error: Int) {
+                phase = Phase.IDLE
+                status = when (error) {
+                    android.speech.SpeechRecognizer.ERROR_NO_MATCH, android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                        "Didn't catch that. Tap the mic to try again"
+                    android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                        "Speech recognition needs internet"
+                    android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Allow the microphone for Watch Face"
+                    12, 13 -> { // language not supported / not downloaded yet (on-device)
+                        if (android.os.Build.VERSION.SDK_INT >= 33 && onDevice) {
+                            runCatching { recognizer?.triggerModelDownload(recognizeIntent()) }
+                            "Downloading speech language… try again in a minute"
+                        } else "Speech language not available"
+                    }
+                    else -> "Speech recognition error ($error)"
+                }
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        rec.startListening(recognizeIntent())
+    }
+
+    private fun recognizeIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+
+    private fun openPlayStore(pkg: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$pkg"))) }
+            .onFailure {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=$pkg"))) }
+            }
     }
 
     private fun send(text: String) {
@@ -280,6 +361,16 @@ class JarvisActivity : ComponentActivity(), JarvisBrain.Listener {
                 }
                 if (reply.isNotEmpty()) Text(reply, color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
             }
+            if (needSpeechApp) {
+                Text(
+                    "This watch has no speech recognition. Install one (free), then tap 🎤:",
+                    color = Color(0xFFFFB74D), fontSize = 11.sp, textAlign = TextAlign.Center,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                    SmallTextButton("Speech Services") { openPlayStore("com.google.android.tts") }
+                    SmallTextButton("Google app") { openPlayStore("com.google.android.googlequicksearchbox") }
+                }
+            }
             if (typing) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
@@ -322,6 +413,13 @@ class JarvisActivity : ComponentActivity(), JarvisBrain.Listener {
                 }
             }
         }
+    }
+
+    @Composable
+    private fun SmallTextButton(label: String, onClick: () -> Unit) {
+        Box(
+            Modifier.background(Color(0xFF1E88E5), RoundedCornerShape(50)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        ) { Text(label, color = Color.White, fontSize = 11.sp) }
     }
 
     @Composable

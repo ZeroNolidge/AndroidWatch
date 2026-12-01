@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Emergency call: tap the face 5 times → the watch's SIM calls your phone. -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Jarvis: listen to your voice (speech recognition). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Emergency text: tap-hold-tap-hold-tap → text your contact a map link to where you are. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -34,6 +36,16 @@
 
     <!-- Android 11+ only lets us list other apps if we say which ones we look for. -->
     <queries>
+        <!-- Jarvis: find a speech recogniser on the watch (Android 11+ visibility). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
