@@ -140,7 +140,8 @@ class LauncherActivity : ComponentActivity() {
                 heartAvailable = heart.available,
                 onMeasureHeart = { heart.measure() },
                 onToggleRaiseToWake = ::toggleRaiseToWake,
-                onOpenClaude = { startActivity(Intent(this, com.androidwatch.launcher.claude.ClaudeActivity::class.java)) },
+                // The Claude circle opens Jarvis (voice); Jarvis links on to Claude Code projects.
+                onOpenClaude = { startActivity(Intent(this, com.androidwatch.launcher.jarvis.JarvisActivity::class.java)) },
             )
         }
     }

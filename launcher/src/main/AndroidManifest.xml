@@ -75,6 +75,20 @@
             </intent-filter>
         </activity>
 
+        <!-- Jarvis: talk to Claude. Opened from the face's Claude circle; also in the app list. -->
+        <activity
+            android:name=".jarvis.JarvisActivity"
+            android:exported="true"
+            android:label="Jarvis"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.androidwatch.launcher.jarvis"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".claude.ClaudeActivity"
             android:exported="false"

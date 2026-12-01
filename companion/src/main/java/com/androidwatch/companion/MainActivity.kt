@@ -149,6 +149,18 @@ class MainActivity : ComponentActivity() {
                     Text("Set up a project")
                 }
             }
+
+            Card {
+                Text("🎙 Jarvis API key", color = Color(0xFFD97757), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Voice assistant on the watch (Claude). Paste your Anthropic API key here to show it as a QR code for the watch.",
+                    color = Color.LightGray, fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(onClick = { startActivity(Intent(this@MainActivity, JarvisKeyActivity::class.java)) }) {
+                    Text("Set up Jarvis key")
+                }
+            }
         }
     }
 

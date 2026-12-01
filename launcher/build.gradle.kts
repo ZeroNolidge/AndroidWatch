@@ -47,6 +47,8 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     // QR scanner for the Claude setup code.
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // Jarvis: talks to Claude (official Anthropic Java SDK, works from Kotlin).
+    implementation("com.anthropic:anthropic-java:3.3.0")
 }
 
 dependencies {

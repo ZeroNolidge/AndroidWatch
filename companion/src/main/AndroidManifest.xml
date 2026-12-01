@@ -33,6 +33,7 @@
             </intent-filter>
         </service>
 
+        <activity android:name=".JarvisKeyActivity" android:exported="false" android:label="Jarvis API key" />
         <activity android:name=".ClaudeSetupActivity" android:exported="false" android:label="Claude for your watch" />
 
         <receiver android:name=".TestReplyReceiver" android:exported="false" />
