@@ -272,6 +272,10 @@ private fun NotificationCard(n: PhoneNotification, startExpanded: Boolean = fals
                     }
                 }
                 if (!n.call) SmallButton("Dismiss", highlight = false) { LinkService.dismiss(context, n.key) }
+                // Needs Watch Link's newer version (it sends the app's package).
+                if (!n.call && n.pkg.isNotEmpty()) {
+                    SmallButton("🔕 Mute ${n.app}", highlight = false) { LinkService.mute(context, n.pkg, n.app) }
+                }
             }
 
             replyingTo?.let { action ->

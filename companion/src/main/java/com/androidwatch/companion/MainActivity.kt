@@ -138,6 +138,18 @@ class MainActivity : ComponentActivity() {
             }
 
             Card {
+                Text("🔕 Muted on watch", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Keep noisy apps (or just some of their notifications) off the watch.",
+                    color = Color.LightGray, fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(onClick = { startActivity(Intent(this@MainActivity, MuteActivity::class.java)) }) {
+                    Text("Choose what to mute")
+                }
+            }
+
+            Card {
                 Text("✳ Claude for your watch", color = Color(0xFFD97757), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "Send requests to a Claude Code project from the watch and get replies there. " +

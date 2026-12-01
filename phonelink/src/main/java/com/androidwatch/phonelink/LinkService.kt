@@ -34,6 +34,8 @@ data class PhoneNotification(
     val time: Long,
     val call: Boolean,
     val actions: List<PhoneAction>,
+    /** The phone app's package (for "Mute app"); empty from older Watch Link versions. */
+    val pkg: String = "",
 )
 
 /** Everything the UI shows. Only modified on the main thread. */
@@ -221,6 +223,7 @@ class LinkService : Service() {
                 val n = PhoneNotification(
                     key = msg.getString("key"),
                     app = msg.optString("app"),
+                    pkg = msg.optString("pkg"),
                     title = msg.optString("title"),
                     text = msg.optString("text"),
                     time = msg.optLong("when", System.currentTimeMillis()),
@@ -313,6 +316,16 @@ class LinkService : Service() {
             val ok = instance?.send(msg) == true
             if (!ok) Toast.makeText(context, "Phone not connected", Toast.LENGTH_SHORT).show()
             return ok
+        }
+
+        /** Stop this phone app's notifications reaching the watch (Watch Link keeps the rule). */
+        fun mute(context: Context, pkg: String, app: String) {
+            if (!sendOrWarn(context, JSONObject().put("t", "mute").put("pkg", pkg))) return
+            val nm = context.getSystemService(NotificationManager::class.java)
+            WatchState.notifications.filter { it.pkg == pkg }.forEach { nm.cancel(notificationId(it.key)) }
+            WatchState.notifications.removeAll { it.pkg == pkg }
+            FaceBridge.publish(context)
+            Toast.makeText(context, "$app muted on the watch. Undo in Watch Link on your phone.", Toast.LENGTH_LONG).show()
         }
 
         fun dismiss(context: Context, key: String) {

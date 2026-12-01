@@ -47,6 +47,19 @@ class LinkListenerService : NotificationListenerService() {
         if (shouldForward(sbn)) server?.send(post(sbn))
     }
 
+    private fun appLabel(pkg: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
+
+    /** From the watch's "Mute app" button: stop forwarding that app and clear its notifications on the watch. */
+    private fun muteFromWatch(pkg: String) {
+        if (pkg.isBlank()) return
+        MuteRules.set(this, pkg, appLabel(pkg), emptyList())
+        runCatching { activeNotifications }.getOrNull()
+            ?.filter { it.packageName == pkg }
+            ?.forEach { server?.send(JSONObject().put("t", "remove").put("key", it.key)) }
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         server?.send(JSONObject().put("t", "remove").put("key", sbn.key))
     }
@@ -58,6 +71,7 @@ class LinkListenerService : NotificationListenerService() {
         when (msg.optString("t")) {
             "sync" -> syncAll()
             "dismiss" -> runCatching { cancelNotification(key) }
+            "mute" -> muteFromWatch(msg.optString("pkg"))
             "action" -> findAction(key, msg.optInt("i", -1))?.let { send(it.actionIntent, null) }
             "reply" -> {
                 val action = findAction(key, msg.optInt("i", -1)) ?: return
@@ -120,8 +134,15 @@ class LinkListenerService : NotificationListenerService() {
         // Skip ongoing things like music players and downloads, but keep calls.
         if (sbn.isOngoing && n.category != Notification.CATEGORY_CALL) return false
         val extras = n.extras
-        return !extras.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank() ||
-            !extras.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank()
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        if (title.isBlank() && text.isBlank()) return false
+        if (n.category != Notification.CATEGORY_CALL) {
+            MuteRules.noteSeen(this, sbn.packageName, appLabel(sbn.packageName))
+            // Never mute calls; otherwise respect the user's mute rules.
+            if (MuteRules.isMuted(this, sbn.packageName, title, text)) return false
+        }
+        return true
     }
 
     private fun post(sbn: StatusBarNotification): JSONObject {
@@ -147,6 +168,7 @@ class LinkListenerService : NotificationListenerService() {
             .put("t", "post")
             .put("key", sbn.key)
             .put("app", app)
+            .put("pkg", sbn.packageName)
             .put("title", title)
             .put("text", text)
             .put("when", sbn.postTime)
