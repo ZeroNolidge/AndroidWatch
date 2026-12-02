@@ -51,6 +51,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -128,8 +131,22 @@ class MainActivity : ComponentActivity() {
                             .clickable { Background.requestUnrestricted(this@MainActivity) },
                     )
                 }
-                ZoomButtons(this@MainActivity, Modifier.padding(bottom = 4.dp))
-                NotificationList()
+                var showQuiet by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+                    ZoomButtons(this@MainActivity)
+                    Spacer(Modifier.width(8.dp))
+                    val quietNow = QuietHours.activeNow(this@MainActivity)
+                    Text(
+                        if (quietNow) "🌙 on" else "🌙",
+                        color = if (QuietHours.enabled(this@MainActivity)) Color(0xFFB39DDB) else Muted,
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .background(Color(0xFF2A2A2A), RoundedCornerShape(50))
+                            .clickable { showQuiet = !showQuiet }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+                if (showQuiet) QuietHoursPanel { showQuiet = false } else NotificationList()
             }
         }
     }
@@ -335,4 +352,62 @@ private fun SmallButton(label: String, highlight: Boolean, onClick: () -> Unit) 
             contentColor = Color.White,
         ),
     ) { Text(label, fontSize = 12.sp, maxLines = 1) }
+}
+
+/** Quiet hours: phone notifications arrive silently between the start and end time. */
+@Composable
+private fun QuietHoursPanel(onClose: () -> Unit) {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(QuietHours.enabled(context)) }
+    var start by remember { mutableStateOf(QuietHours.start(context)) }
+    var end by remember { mutableStateOf(QuietHours.end(context)) }
+    var calls by remember { mutableStateOf(QuietHours.callsRing(context)) }
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("🌙 Quiet hours", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Phone notifications still arrive, but silently: no vibration or pop-up.",
+            color = Muted, fontSize = 11.sp, lineHeight = 14.sp,
+        )
+        ToggleRow("Quiet hours", enabled) { enabled = it; QuietHours.setEnabled(context, it) }
+        TimeRow("From", start) { start = it; QuietHours.setStart(context, it) }
+        TimeRow("Until", end) { end = it; QuietHours.setEnd(context, it) }
+        ToggleRow("Calls still ring", calls) { calls = it; QuietHours.setCallsRing(context, it) }
+        SmallButton("Done", highlight = true, onClick = onClose)
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(CardBg, RoundedCornerShape(10.dp))
+            .clickable { onChange(!on) }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(if (on) "ON" else "OFF", color = if (on) Accent else Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Time with −/+ buttons (15-minute steps): easier than a clock picker on a 2" screen. */
+@Composable
+private fun TimeRow(label: String, minutes: Int, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(CardBg, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.width(44.dp))
+        SmallButton("−", highlight = false) { onChange(minutes - 15) }
+        Text(
+            QuietHours.label(((minutes % 1440) + 1440) % 1440),
+            color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+        )
+        SmallButton("+", highlight = false) { onChange(minutes + 15) }
+    }
 }

@@ -126,6 +126,8 @@ class LinkListenerService : NotificationListenerService() {
         active.filter(::shouldForward)
             .sortedBy { it.postTime }
             .forEach { srv.send(post(it)) }
+        // Lets the watch tidy up notifications that are gone, without re-buzzing the rest.
+        srv.send(JSONObject().put("t", "synced"))
     }
 
     private fun shouldForward(sbn: StatusBarNotification): Boolean {

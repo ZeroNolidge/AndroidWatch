@@ -81,6 +81,10 @@ class LinkService : Service() {
                 enableVibration(true)
             },
         )
+        // Shown without sound, vibration or pop-up: quiet hours, and repeats.
+        nm.createNotificationChannel(
+            NotificationChannel(CH_QUIET, "Phone notifications (silent)", NotificationManager.IMPORTANCE_LOW),
+        )
         nm.createNotificationChannel(
             NotificationChannel(CH_CALLS, "Phone calls", NotificationManager.IMPORTANCE_HIGH).apply {
                 enableVibration(true)
@@ -211,9 +215,14 @@ class LinkService : Service() {
                 WatchState.phoneBattery.value = msg.optInt("battery", -1).takeIf { it >= 0 }
             }
             "clear" -> {
-                WatchState.notifications.forEach { nm.cancel(notificationId(it.key)) }
+                // A full resend is coming (after a reconnect). Remember what's already on the
+                // watch so it isn't buzzed again; tidy up anything that's gone once it ends.
+                shownBeforeSync = WatchState.notifications.map { it.key }.toSet()
                 WatchState.notifications.clear()
+                main.removeCallbacks(finishSync)
+                main.postDelayed(finishSync, 8_000) // fallback if the phone doesn't send "synced"
             }
+            "synced" -> finishSync.run()
             "post" -> {
                 val actionsJson = msg.optJSONArray("actions")
                 val actions = (0 until (actionsJson?.length() ?: 0)).map {
@@ -233,8 +242,10 @@ class LinkService : Service() {
                 val existing = WatchState.notifications.indexOfFirst { it.key == n.key }
                 if (existing >= 0) WatchState.notifications.removeAt(existing)
                 WatchState.notifications.add(0, n)
-                // Only buzz for genuinely new notifications, not updates to ones already shown.
-                showNotification(n, alert = existing < 0)
+                // Only buzz for genuinely new notifications: not updates, not ones re-sent after
+                // a reconnect, and not an identical copy (same app, title, text) within 2 minutes.
+                val isNew = existing < 0 && n.key !in shownBeforeSync
+                showNotification(n, alert = isNew && !isRecentDuplicate(n))
             }
             "remove" -> {
                 val key = msg.getString("key")
@@ -246,12 +257,38 @@ class LinkService : Service() {
         if (msg.optString("t") in setOf("clear", "post", "remove")) FaceBridge.publish(this)
     }
 
+    private var shownBeforeSync: Set<String> = emptySet()
+    private val recentAlerts = HashMap<String, Long>()
+
+    /** After a resend: remove watch notifications the phone no longer has. */
+    private val finishSync = Runnable {
+        val now = WatchState.notifications.map { it.key }.toSet()
+        shownBeforeSync.filter { it !in now }.forEach { nm.cancel(notificationId(it)) }
+        shownBeforeSync = emptySet()
+        FaceBridge.publish(this)
+    }
+
+    private fun isRecentDuplicate(n: PhoneNotification): Boolean {
+        val sig = "${n.pkg.ifEmpty { n.app }}|${n.title}|${n.text}"
+        val now = System.currentTimeMillis()
+        recentAlerts.entries.removeAll { now - it.value > DUPLICATE_WINDOW_MS }
+        val dup = recentAlerts.containsKey(sig)
+        recentAlerts[sig] = now
+        return dup
+    }
+
     private fun showNotification(n: PhoneNotification, alert: Boolean) {
         val id = notificationId(n.key)
         val open = PendingIntent.getActivity(
             this, id, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE,
         )
-        val builder = Notification.Builder(this, if (n.call) CH_CALLS else CH_MESSAGES)
+        val quiet = QuietHours.activeNow(this) && !(n.call && QuietHours.callsRing(this))
+        val channel = when {
+            quiet || !alert -> CH_QUIET
+            n.call -> CH_CALLS
+            else -> CH_MESSAGES
+        }
+        val builder = Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle(n.title.ifBlank { n.app })
             .setContentText(n.text)
@@ -295,6 +332,8 @@ class LinkService : Service() {
         private const val CH_STATUS = "status"
         private const val CH_MESSAGES = "messages"
         private const val CH_CALLS = "calls"
+        private const val CH_QUIET = "quiet"
+        private const val DUPLICATE_WINDOW_MS = 2 * 60_000L
         private const val STATUS_ID = 1
         private const val ACTION_RESTART = "restart"
         const val FLAG_IMMUTABLE = PendingIntent.FLAG_IMMUTABLE
