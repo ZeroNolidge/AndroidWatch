@@ -28,6 +28,7 @@ class LinkListenerService : NotificationListenerService() {
             LinkState.status.value = "This phone has no Bluetooth"
             return
         }
+        server?.stop() // Android can reconnect the listener without disconnecting it first.
         server = RfcommServer(adapter, ::handle, ::sendHello).also { it.start() }
     }
 

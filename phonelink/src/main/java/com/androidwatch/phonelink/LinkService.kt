@@ -223,7 +223,8 @@ class LinkService : Service() {
             "clear" -> {
                 // A full resend is coming (after a reconnect). Remember what's already on the
                 // watch so it isn't buzzed again; tidy up anything that's gone once it ends.
-                shownBeforeSync = WatchState.notifications.map { it.key }.toSet()
+                syncKeys.clear()
+                syncing = true
                 WatchState.notifications.clear()
                 main.removeCallbacks(finishSync)
                 main.postDelayed(finishSync, 8_000) // fallback if the phone doesn't send "synced"
@@ -245,32 +246,52 @@ class LinkService : Service() {
                     call = msg.optBoolean("call"),
                     actions = actions,
                 )
+                if (syncing) syncKeys += n.key
+                val sig = SeenStore.signature(n.title, n.text)
+                if (seen.isDismissed(n.key, sig)) {
+                    // Swiped away on the watch while the phone was out of reach: finish that
+                    // dismissal now instead of showing it again.
+                    send(JSONObject().put("t", "dismiss").put("key", n.key))
+                    return
+                }
                 val existing = WatchState.notifications.indexOfFirst { it.key == n.key }
                 if (existing >= 0) WatchState.notifications.removeAt(existing)
                 WatchState.notifications.add(0, n)
                 // Only buzz for genuinely new notifications: not updates, not ones re-sent after
-                // a reconnect, and not an identical copy (same app, title, text) within 2 minutes.
-                val isNew = existing < 0 && n.key !in shownBeforeSync
+                // a reconnect (remembered even if Phone Link was restarted), and not an
+                // identical copy (same app, title, text) within 2 minutes.
+                val isNew = existing < 0 && !seen.wasSeen(n.key)
+                seen.markSeen(n.key, sig)
                 showNotification(n, alert = isNew && !isRecentDuplicate(n))
             }
             "remove" -> {
                 val key = msg.getString("key")
                 WatchState.notifications.removeAll { it.key == key }
                 nm.cancel(notificationId(key))
+                seen.forget(key)
             }
         }
         // Keep the Watch Face's notification line in step.
         if (msg.optString("t") in setOf("clear", "post", "remove")) FaceBridge.publish(this)
     }
 
-    private var shownBeforeSync: Set<String> = emptySet()
+    private val seen by lazy { SeenStore.get(this) }
+    private var syncing = false
+    private val syncKeys = HashSet<String>()
     private val recentAlerts = HashMap<String, Long>()
 
     /** After a resend: remove watch notifications the phone no longer has. */
     private val finishSync = Runnable {
-        val now = WatchState.notifications.map { it.key }.toSet()
-        shownBeforeSync.filter { it !in now }.forEach { nm.cancel(notificationId(it)) }
-        shownBeforeSync = emptySet()
+        if (syncing) {
+            syncing = false
+            seen.retainOnly(syncKeys)
+            // Clear watch notifications the phone no longer has, including ones posted
+            // before Phone Link was restarted (their keys aren't in memory any more).
+            val keep = WatchState.notifications.map { notificationId(it.key) }.toSet() + STATUS_ID
+            runCatching { nm.activeNotifications }.getOrNull()
+                ?.filter { it.id !in keep }
+                ?.forEach { nm.cancel(it.id) }
+        }
         FaceBridge.publish(this)
     }
 
@@ -374,7 +395,10 @@ class LinkService : Service() {
         }
 
         fun dismiss(context: Context, key: String) {
-            sendOrWarn(context, JSONObject().put("t", "dismiss").put("key", key))
+            // If the phone is out of reach, remember it so it isn't shown again on reconnect.
+            if (instance?.send(JSONObject().put("t", "dismiss").put("key", key)) != true) {
+                SeenStore.get(context).markDismissed(key)
+            }
             WatchState.notifications.removeAll { it.key == key }
             context.getSystemService(NotificationManager::class.java).cancel(notificationId(key))
             FaceBridge.publish(context)
