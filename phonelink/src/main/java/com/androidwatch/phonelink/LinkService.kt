@@ -136,6 +136,7 @@ class LinkService : Service() {
     @SuppressLint("MissingPermission")
     private fun loop() {
         var backoff = 5_000L
+        var disconnectedSince = System.currentTimeMillis()
         while (running) {
             var wasConnected = false
             val address = Prefs.phoneAddress(this)
@@ -155,6 +156,7 @@ class LinkService : Service() {
                     synchronized(this) { writer = s.outputStream.bufferedWriter() }
                     backoff = 5_000L
                     wasConnected = true
+                    disconnectedSince = Long.MAX_VALUE
                     main.post { WatchState.phoneName.value = name }
                     setStatus("Connected to $name", true)
                     send(JSONObject().put("t", "sync"))
@@ -172,6 +174,7 @@ class LinkService : Service() {
                 }
             }
             if (!running) break
+            if (wasConnected) disconnectedSince = System.currentTimeMillis()
             if (wasConnected) setStatus("Phone disconnected, retrying…", false)
             else if (address != null && adapter?.isEnabled == true) {
                 setStatus("Phone not reachable, retrying in ${backoff / 1000}s", false)
@@ -181,7 +184,10 @@ class LinkService : Service() {
             } catch (_: InterruptedException) {
                 break
             }
-            backoff = (backoff * 2).coerceAtMost(30_000L)
+            // Retry often at first; after 5 minutes without the phone, every 2 minutes to save
+            // battery (Bluetooth connection attempts are costly). Opening Phone Link retries at once.
+            val longGone = System.currentTimeMillis() - disconnectedSince > 5 * 60_000L
+            backoff = (backoff * 2).coerceAtMost(if (longGone) 120_000L else 30_000L)
         }
     }
 

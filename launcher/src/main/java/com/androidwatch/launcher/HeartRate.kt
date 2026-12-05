@@ -48,6 +48,15 @@ class HeartRateTracker(
         onUpdate(bpm, false, at)
     }
 
+    /**
+     * Automatic measurement when the face appears: only if the last reading is
+     * older than [minIntervalMs], so frequent glances don't keep the LEDs on.
+     */
+    fun measureIfDue(minIntervalMs: Long = 10 * 60_000L) {
+        val last = lastSavedAt() ?: 0L
+        if (System.currentTimeMillis() - last >= minIntervalMs) measure()
+    }
+
     fun measure() {
         val s = sensor ?: return
         if (!hasPermission) return

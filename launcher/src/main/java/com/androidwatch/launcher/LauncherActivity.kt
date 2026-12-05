@@ -155,7 +155,7 @@ class LauncherActivity : ComponentActivity() {
         super.onResume()
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         steps.start()
-        heart.measure()
+        heart.measureIfDue()
         keepPhoneLinkRunning()
         NotificationFeed.loadPhone(this)
         refreshWeather(force = false)
@@ -292,7 +292,7 @@ class LauncherActivity : ComponentActivity() {
     }
 
     private fun weatherProblem(msg: String) {
-        lastWeatherFetch = System.currentTimeMillis() - 28 * 60_000 // retry in ~2 minutes
+        lastWeatherFetch = System.currentTimeMillis() - 20 * 60_000 // retry in ~10 minutes (or tap)
         if (state.weather.value == null) state.weatherStatus.value = msg
     }
 

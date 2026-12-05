@@ -223,7 +223,8 @@ object WeatherClient {
                 override fun onProviderEnabled(provider: String) {}
                 override fun onProviderDisabled(provider: String) {}
             }
-            listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+            // Weather only needs a rough fix: never power up GPS for it (costly, rarely works indoors).
+            listOf(LocationManager.NETWORK_PROVIDER)
                 .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
                 .forEach { runCatching { lm.requestLocationUpdates(it, 0L, 0f, listener, Looper.getMainLooper()) } }
             main.postDelayed({ lm.removeUpdates(listener) }, 15_000)

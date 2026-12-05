@@ -39,8 +39,30 @@ object RoundScreen {
 fun isRoundScreen(): Boolean = when (RoundScreen.mode.value) {
     RoundScreen.Mode.ON -> true
     RoundScreen.Mode.OFF -> false
-    RoundScreen.Mode.AUTO -> android.os.Build.VERSION.SDK_INT >= 23 && LocalConfiguration.current.isScreenRound
+    RoundScreen.Mode.AUTO -> autoRound(LocalConfiguration.current, androidx.compose.ui.platform.LocalContext.current)
 }
+
+/**
+ * Android's round flag first. Many cheap round watches run phone builds that leave it
+ * off, so also treat a screen whose corners are rounded almost to a circle, or a
+ * perfectly square-pixel display on Android 13+ (no square phone runs that), as round.
+ */
+private fun autoRound(cfg: android.content.res.Configuration, context: Context): Boolean {
+    val sdk = android.os.Build.VERSION.SDK_INT
+    if (android.os.Build.VERSION.SDK_INT >= 23 && cfg.isScreenRound) return true
+    val metrics = context.resources.displayMetrics
+    val w = metrics.widthPixels
+    val h = metrics.heightPixels
+    if (android.os.Build.VERSION.SDK_INT >= 31 && cornerRadius(context) >= minOf(w, h) * 0.4) return true
+    return sdk >= 33 && w == h
+}
+
+@androidx.annotation.RequiresApi(31)
+private fun cornerRadius(context: Context): Int = runCatching {
+    @Suppress("DEPRECATION")
+    (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager)
+        .defaultDisplay.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+}.getOrDefault(0)
 
 /**
  * Padding for scrolling lists: on a round screen, keeps the sides clear and
