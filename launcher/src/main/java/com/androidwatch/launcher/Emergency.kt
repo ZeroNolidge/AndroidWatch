@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
@@ -47,7 +48,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.text.DateFormat
 import java.util.Date
@@ -136,9 +143,13 @@ object Emergency {
         onStatus("Finding your location…")
         val loc = locate(context)
         val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(loc?.time ?: System.currentTimeMillis()))
+        val address = loc?.let {
+            onStatus("Looking up the address…")
+            streetAddress(context, it)
+        }
         val where = if (loc != null) {
-            String.format(Locale.US, "https://maps.google.com/?q=%.6f,%.6f", loc.latitude, loc.longitude) +
-                " (±${loc.accuracy.toInt()} m, $time)"
+            val map = String.format(Locale.US, "https://maps.google.com/?q=%.6f,%.6f", loc.latitude, loc.longitude)
+            (if (address != null) "near $address. Map: " else "") + map + " (±${loc.accuracy.toInt()} m, $time)"
         } else {
             "unknown (no GPS fix)"
         }
@@ -166,6 +177,51 @@ object Emergency {
             "Couldn't send the text: ${e.message}"
         }
     }
+
+    /**
+     * Street address for [loc] (e.g. "123 Main St, Springfield"), within ~8 s, or null.
+     * Tries the watch's built-in address lookup, then OpenStreetMap. Approximate: it's
+     * the nearest known address to the GPS fix, so the map link is sent as well.
+     */
+    private suspend fun streetAddress(context: Context, loc: Location): String? =
+        withTimeoutOrNull(8_000) {
+            withContext(Dispatchers.IO) {
+                deviceGeocode(context, loc) ?: osmGeocode(loc)
+            }
+        }
+
+    private fun deviceGeocode(context: Context, loc: Location): String? = runCatching {
+        if (!Geocoder.isPresent()) return null
+        @Suppress("DEPRECATION") // The callback version needs API 33; this runs off the main thread.
+        val a = Geocoder(context, Locale.getDefault()).getFromLocation(loc.latitude, loc.longitude, 1)
+            ?.firstOrNull() ?: return null
+        val street = listOfNotNull(a.subThoroughfare, a.thoroughfare).joinToString(" ").ifBlank { null }
+        listOfNotNull(street ?: a.featureName, a.locality, a.adminArea)
+            .distinct().joinToString(", ").ifBlank { a.getAddressLine(0) }
+    }.getOrNull()
+
+    private fun osmGeocode(loc: Location): String? = runCatching {
+        val url = String.format(
+            Locale.US,
+            "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=%.6f&lon=%.6f",
+            loc.latitude, loc.longitude,
+        )
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 5_000
+        conn.readTimeout = 5_000
+        conn.setRequestProperty("User-Agent", "AndroidWatch-WatchFace")
+        conn.setRequestProperty("Accept-Language", Locale.getDefault().toLanguageTag())
+        try {
+            val a = JSONObject(conn.inputStream.bufferedReader().readText()).optJSONObject("address")
+                ?: return null
+            fun f(vararg keys: String) = keys.firstNotNullOfOrNull { k -> a.optString(k).takeIf { it.isNotBlank() } }
+            val street = listOfNotNull(f("house_number"), f("road", "pedestrian", "footway")).joinToString(" ").ifBlank { null }
+            listOfNotNull(street, f("city", "town", "village", "suburb"), f("state"))
+                .joinToString(", ").ifBlank { null }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
 
     /** Best location within ~20 s: a fresh accurate fix, else the most recent known one. */
     @SuppressLint("MissingPermission")
@@ -382,7 +438,7 @@ fun EmergencyTextDialog(onDone: () -> Unit, askPermissions: () -> Unit) {
             Column {
                 Text(
                     "On the watch face: tap, hold, tap, hold, tap. After a ${Emergency.COUNTDOWN_S}-second countdown " +
-                        "the watch texts this contact your message and a map link to where you are.",
+                        "the watch texts this contact your message, the street address nearest to you and a map link.",
                     fontSize = 12.sp, lineHeight = 15.sp,
                 )
                 OutlinedTextField(
